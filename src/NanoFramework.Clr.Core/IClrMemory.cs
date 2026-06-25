@@ -15,4 +15,13 @@ public interface IClrMemory
 
     /// <summary>Reads the byte at <paramref name="address"/>.</summary>
     byte ReadByte(uint address);
+
+    /// <summary>
+    /// Start of the target's RAM window. Used to bound-check pointers while walking the heap, so a
+    /// stale/garbage link can never read outside RAM — and so the walk is not tied to any one chip's map.
+    /// </summary>
+    uint RamStart { get; }
+
+    /// <summary>End (exclusive) of the target's RAM window.</summary>
+    uint RamEnd { get; }
 }

@@ -17,8 +17,8 @@
     <PackageLicenseFile>LICENSE-BUSL.txt</PackageLicenseFile>
   </PropertyGroup>
 
-  <ItemGroup Condition="Exists('LICENSE-BUSL.txt')">
-    <None Include="LICENSE-BUSL.txt" Pack="true" PackagePath="" />
+  <ItemGroup>
+    <None Include="..\..\LICENSE-BUSL.txt" Pack="true" PackagePath="" />
   </ItemGroup>
 
   <ItemGroup>

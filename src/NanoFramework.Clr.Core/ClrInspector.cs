@@ -27,15 +27,36 @@ public sealed class ClrInspector
     private ushort Rh(uint a) => _m.ReadHalfWord(a);
     private byte Rb(uint a) => _m.ReadByte(a);
 
+    // Reads a NUL-terminated C string, capped: real identifiers are short, and a cap stops a runaway
+    // read when a speculative/garbage pointer lands in memory with no NUL nearby.
     private string CStr(uint a)
     {
         var sb = new StringBuilder();
-        for (byte c = Rb(a); c != 0; c = Rb(++a))
+        for (int i = 0; i < 128; i++)
         {
+            byte c = Rb(a + (uint)i);
+            if (c == 0)
+            {
+                break;
+            }
+
             sb.Append((char)c);
         }
 
         return sb.ToString();
+    }
+
+    private static bool Printable(string s)
+    {
+        foreach (char c in s)
+        {
+            if (c < ' ' || c > '~')
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>The CLR_RT_Assembly pointer for the loaded assembly named <paramref name="name"/> (0 if none).</summary>
@@ -59,6 +80,13 @@ public sealed class ClrInspector
 
         return 0;
     }
+
+    /// <summary>
+    /// A cheap sanity check that this build's layout/symbol addresses are right: <c>mscorlib</c> is
+    /// always deployed, so once the CLR has run, failing to resolve it means the offsets or the
+    /// <c>g_CLR_RT_TypeSystem</c> address are stale (e.g. a hand-written manifest against a newer firmware).
+    /// </summary>
+    public bool LooksValid() => FindAssembly("mscorlib") != 0;
 
     /// <summary>
     /// Resolves the static-field slot (the cross-reference offset into <c>m_pStaticFields</c>) for the
@@ -208,8 +236,16 @@ public sealed class ClrInspector
     /// </summary>
     public string MethodAt(uint stackFrame)
     {
+        // A stack frame and its CLR_RT_Assembly are heap objects, so they live in RAM. When this is
+        // called speculatively (e.g. the call profiler reads R0/R1 at every Execute_IL, and only one of
+        // them is the frame), a register that isn't a frame pointer fails this and yields "" — no garbage.
+        if (stackFrame < _m.RamStart || stackFrame >= _m.RamEnd)
+        {
+            return string.Empty;
+        }
+
         uint asm = Rd(stackFrame + _l.SF_CallAssm);
-        if (asm == 0)
+        if (asm < _m.RamStart || asm >= _m.RamEnd)
         {
             return string.Empty;
         }
@@ -223,6 +259,14 @@ public sealed class ClrInspector
 
         string asmName = CStr(namePtr);
         string method = CStr(StringHeapOf(asm) + Rh(md + _l.MD_Name));
+
+        // A real method has a non-empty, printable assembly and method name. Garbage (a register that
+        // wasn't a frame pointer but happened to land in RAM) fails this — so the call profiler is clean.
+        if (asmName.Length == 0 || !Printable(asmName) || !Printable(method))
+        {
+            return string.Empty;
+        }
+
         return asmName + "!" + method;
     }
 
@@ -281,17 +325,17 @@ public sealed class ClrInspector
     /// </summary>
     public HeapSnapshot CaptureHeap(uint executionEngineAddress)
     {
-        const uint sramLo = 0x20000000, sramHi = 0x20042000;
+        uint ramLo = _m.RamStart, ramHi = _m.RamEnd; // the target's RAM window — no chip baked in here
         long total = 0, used = 0, free = 0;
         int blocks = 0, freeBlocks = 0;
         var byKind = new Dictionary<string, HeapKind>();
 
         uint cluster = Rd(executionEngineAddress + _l.EE_Heap); // m_heap.m_first
-        for (int c = 0; c < 64 && cluster >= sramLo && cluster < sramHi; c++)
+        for (int c = 0; c < 64 && cluster >= ramLo && cluster < ramHi; c++)
         {
             uint start = Rd(cluster + _l.CLUSTER_PayloadStart);
             uint end = Rd(cluster + _l.CLUSTER_PayloadEnd);
-            if (start < sramLo || end <= start || end > sramHi)
+            if (start < ramLo || end <= start || end > ramHi)
             {
                 break;
             }
@@ -335,22 +379,41 @@ public sealed class ClrInspector
         return new HeapSnapshot(total, used, free, blocks, freeBlocks, byKind);
     }
 
-    // Maps a CLR_RT_HeapBlock m_id.dataType (CLR_DataType) to a human label for the heap breakdown.
-    private static string KindName(byte dataType) => dataType switch
+    // Maps a CLR_RT_HeapBlock m_id.dataType to a human label for the heap breakdown.
+    private static string KindName(byte dataType) => (ClrDataType)dataType switch
     {
-        15 => "String",
-        16 => "Object",
-        17 => "Class",
-        18 => "ValueType",
-        19 => "Array",
-        25 => "Cached",
-        26 => "Assembly",
-        29 => "ArrayByRef",
-        30 => "Delegate",
-        34 => "Thread",
-        35 => "SubThread",
-        36 => "StackFrame",
-        37 => "Timer",
+        ClrDataType.String => "String",
+        ClrDataType.Object => "Object",
+        ClrDataType.Class => "Class",
+        ClrDataType.ValueType => "ValueType",
+        ClrDataType.SzArray => "Array",
+        ClrDataType.CachedBlock => "Cached",
+        ClrDataType.Assembly => "Assembly",
+        ClrDataType.ArrayByRef => "ArrayByRef",
+        ClrDataType.DelegateHead => "Delegate",
+        ClrDataType.Thread => "Thread",
+        ClrDataType.SubThread => "SubThread",
+        ClrDataType.StackFrame => "StackFrame",
+        ClrDataType.TimerHead => "Timer",
         _ => $"dt{dataType}",
     };
+}
+
+/// <summary>The nanoCLR <c>CLR_DataType</c> values the heap breakdown labels (a subset of the full enum).</summary>
+internal enum ClrDataType : byte
+{
+    String = 15,
+    Object = 16,
+    Class = 17,
+    ValueType = 18,
+    SzArray = 19,
+    FreeBlock = 24,
+    CachedBlock = 25,
+    Assembly = 26,
+    ArrayByRef = 29,
+    DelegateHead = 30,
+    Thread = 34,
+    SubThread = 35,
+    StackFrame = 36,
+    TimerHead = 37,
 }

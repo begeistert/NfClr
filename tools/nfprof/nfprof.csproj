@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>nfprof</ToolCommandName>
+    <PackageId>NanoFramework.Clr.Tool</PackageId>
+    <Description>
+      nfprof — a CLI profiler for .NET nanoFramework. Boots a deployment on the emulator and emits a
+      managed-heap/call report (Markdown, JSON, speedscope). The composition root: the only piece that
+      references a concrete chip adapter (the per-chip test kit) and wires it into the chip-agnostic core.
+    </Description>
+    <PackageLicenseExpression></PackageLicenseExpression>
+    <PackageLicenseFile>LICENSE-BUSL.txt</PackageLicenseFile>
+  </PropertyGroup>
+
+  <ItemGroup Condition="Exists('LICENSE-BUSL.txt')">
+    <None Include="LICENSE-BUSL.txt" Pack="true" PackagePath="" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\NanoFramework.Clr.Profiling\NanoFramework.Clr.Profiling.csproj" />
+    <!-- The RP2040 chip adapter (Rp2040ClrHost + boot). Cross-repo project ref now; a package
+         reference to the published test kit once it ships. STM32/ESP32 adapters get added here too. -->
+    <ProjectReference Include="..\..\..\RP2040Sharp\src\RP2040Sharp.NanoFramework.TestKit\RP2040Sharp.NanoFramework.TestKit.csproj" />
+  </ItemGroup>
+
+</Project>

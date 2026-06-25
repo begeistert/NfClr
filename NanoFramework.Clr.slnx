@@ -6,4 +6,11 @@
   <Folder Name="/tests/">
     <Project Path="tests/NanoFramework.Clr.Profiling.Tests/NanoFramework.Clr.Profiling.Tests.csproj" />
   </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/nfprof/nfprof.csproj" />
+  </Folder>
+  <Project Path="../RP2040Sharp/src/RP2040.TestKit/RP2040.TestKit.csproj" />
+  <Project Path="../RP2040Sharp/src/RP2040Sharp.NanoFramework.TestKit.SourceGen/RP2040Sharp.NanoFramework.TestKit.SourceGen.csproj" />
+  <Project Path="../RP2040Sharp/src/RP2040Sharp.NanoFramework.TestKit/RP2040Sharp.NanoFramework.TestKit.csproj" />
+  <Project Path="../RP2040Sharp/src/RP2040Sharp/RP2040Sharp.csproj" />
 </Solution>

@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+
+    <PackageId>NanoFramework.Clr.Core</PackageId>
+    <Description>
+      Chip-agnostic introspection of a running nanoFramework CLR: walks the in-RAM type system, heap
+      and stack frames over an IClrMemory abstraction. Shared by the per-chip emulator test kits and
+      the profiler; the kits supply the memory/host adapter, this holds the nanoCLR knowledge once.
+    </Description>
+    <!-- Business Source License 1.1 (converts to MIT on the Change Date). Shipped as a file because
+         nuget.org rejects BUSL-1.1 as a license expression. -->
+    <PackageLicenseExpression></PackageLicenseExpression>
+    <PackageLicenseFile>LICENSE-BUSL.txt</PackageLicenseFile>
+  </PropertyGroup>
+
+  <ItemGroup Condition="Exists('LICENSE-BUSL.txt')">
+    <None Include="LICENSE-BUSL.txt" Pack="true" PackagePath="" />
+  </ItemGroup>
+
+</Project>

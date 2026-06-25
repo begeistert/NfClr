@@ -1,0 +1,5 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/NanoFramework.Clr.Core/NanoFramework.Clr.Core.csproj" />
+  </Folder>
+</Solution>

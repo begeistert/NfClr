@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>disable</ImplicitUsings>
+
+    <PackageId>NanoFramework.Clr.Profiling</PackageId>
+    <Description>
+      A dotMemory/dotTrace-style profiler for a running nanoFramework CLR, built on NanoFramework.Clr.Core.
+      Captures managed-heap snapshots and method call profiles, diffs them, and emits reports as Markdown
+      (CI/PR), JSON (source of truth) and speedscope (open flame-graph viewer). Chip-agnostic — works over
+      any IClrHost the per-chip test kits supply.
+    </Description>
+    <PackageLicenseExpression></PackageLicenseExpression>
+    <PackageLicenseFile>LICENSE-BUSL.txt</PackageLicenseFile>
+  </PropertyGroup>
+
+  <ItemGroup Condition="Exists('LICENSE-BUSL.txt')">
+    <None Include="LICENSE-BUSL.txt" Pack="true" PackagePath="" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\NanoFramework.Clr.Core\NanoFramework.Clr.Core.csproj" />
+  </ItemGroup>
+
+</Project>

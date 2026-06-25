@@ -1,5 +1,9 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/NanoFramework.Clr.Core/NanoFramework.Clr.Core.csproj" />
+    <Project Path="src/NanoFramework.Clr.Profiling/NanoFramework.Clr.Profiling.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/NanoFramework.Clr.Profiling.Tests/NanoFramework.Clr.Profiling.Tests.csproj" />
   </Folder>
 </Solution>

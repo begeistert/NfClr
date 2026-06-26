@@ -1,0 +1,23 @@
+<Project>
+  <PropertyGroup>
+    <Authors>Iván Montiel Cardona</Authors>
+    <Company>begeistert</Company>
+    <RepositoryUrl>https://github.com/begeistert/NfClr</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageProjectUrl>https://github.com/begeistert/NfClr</PackageProjectUrl>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>nanoframework;clr;profiler;heap;emulator;introspection;dotmemory;dottrace</PackageTags>
+    <Copyright>Copyright © 2026 Iván Montiel Cardona</Copyright>
+    <Deterministic>true</Deterministic>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <!-- MinVer: automatic versioning from git tags (v1.0.0). -->
+    <MinVerTagPrefix>v</MinVerTagPrefix>
+    <MinVerVerbosity>minimal</MinVerVerbosity>
+    <MinVerDefaultPreReleaseIdentifiers>preview</MinVerDefaultPreReleaseIdentifiers>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(IsPackable)' != 'false'">
+    <PackageReference Include="MinVer" Version="6.0.0" PrivateAssets="all" />
+    <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="README.md" Visible="false" />
+  </ItemGroup>
+</Project>

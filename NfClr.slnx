@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/NfClr.Core/NfClr.Core.csproj" />
+    <Project Path="src/NfClr.Profiling/NfClr.Profiling.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/NfClr.Core.Tests/NfClr.Core.Tests.csproj" />
+    <Project Path="tests/NfClr.Profiling.Tests/NfClr.Profiling.Tests.csproj" />
+  </Folder>
+</Solution>

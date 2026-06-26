@@ -1,0 +1,80 @@
+name: Publish NuGet
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Versioning is handled by MinVer (Directory.Build.props): a `v*` tag produces a
+# stable/prerelease version, any other ref produces a preview version. Packages are
+# always built and uploaded as a workflow artifact; they are pushed to nuget.org for
+# `v*` tags (or a manual run).
+#
+# Publishing uses NuGet Trusted Publishing (OIDC) — no long-lived API key. A short-lived
+# key is minted at push time via NuGet/login from the GitHub OIDC token. This requires:
+#   1) a Trusted Publishing policy on nuget.org (Repository Owner: begeistert,
+#      Repository: NfClr, Workflow File: publish.yml), and
+#   2) a repo secret NUGET_USER set to your nuget.org profile name (NOT your email).
+# ─────────────────────────────────────────────────────────────────────────────
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write   # required for the GitHub OIDC token
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # MinVer derives the version from the full tag history
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Restore
+        run: dotnet restore NfClr.slnx
+
+      - name: Build
+        run: dotnet build NfClr.slnx -c Release --no-restore /p:ContinuousIntegrationBuild=true
+
+      - name: Test
+        run: dotnet test NfClr.slnx -c Release --no-build --verbosity normal
+
+      - name: Pack NfClr.Core
+        run: dotnet pack src/NfClr.Core/NfClr.Core.csproj -c Release --no-build --output ./nupkgs
+
+      - name: Pack NfClr.Profiling
+        run: dotnet pack src/NfClr.Profiling/NfClr.Profiling.csproj -c Release --no-build --output ./nupkgs
+
+      # ── Trusted Publishing: mint a short-lived API key from the OIDC token ────
+      - name: NuGet login (OIDC → temporary API key)
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        uses: NuGet/login@v1
+        id: login
+        with:
+          user: ${{ secrets.NUGET_USER }}
+
+      - name: Push to nuget.org
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        run: >
+          dotnet nuget push "./nupkgs/*.nupkg"
+          --source https://api.nuget.org/v3/index.json
+          --api-key "${{ steps.login.outputs.NUGET_API_KEY }}"
+          --skip-duplicate
+
+      - name: Upload NuGet packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: nupkgs
+          path: ./nupkgs/*.nupkg
+          retention-days: 14
+          if-no-files-found: error

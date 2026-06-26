@@ -1,4 +1,4 @@
-# NanoFramework.Clr
+# NfClr
 
 **A memory and performance profiler for [.NET nanoFramework](https://nanoframework.net) — dotMemory /
 dotTrace for microcontrollers.** It introspects a running nanoCLR (on the cycle-accurate emulator, no
@@ -31,7 +31,7 @@ rich, interactive UI comes from mature open tools — nothing to build, nothing 
 ## Quick start
 
 ```bash
-dotnet tool install -g NanoFramework.Clr.Tool   # provides `nfprof`
+dotnet tool install -g NfClr.Tool   # provides `nfprof`
 
 # What types use memory (Markdown for CI/PR, or --format json)
 nfprof memory  --firmware ./fw --deployment app.bin --until SetupDone
@@ -58,13 +58,13 @@ Everything is chip-agnostic except a thin per-chip adapter — the same core ser
 tool. Profiles export to **open** formats, so the heavy UI is delegated to Chrome DevTools and speedscope.
 
 ```
-NanoFramework.Clr.Core        the nanoCLR knowledge: heap walk, reference graph, call stacks,
+NfClr.Core        the nanoCLR knowledge: heap walk, reference graph, call stacks,
    (IClrMemory / IClrHost)    type resolution — over a read/run abstraction. No chip.
         ▲
    per-chip test kit          the only chip-specific seam: an IClrMemory/IClrHost adapter
    (RP2040 today; STM32/ESP32) + the flash layout. STM32/ESP32 = just write their adapter.
         ▲
-NanoFramework.Clr.Profiling   ProfileReport (Markdown/JSON), Speedscope, V8 .heapsnapshot.
+NfClr.Profiling   ProfileReport (Markdown/JSON), Speedscope, V8 .heapsnapshot.
         ▲
    nfprof (dotnet tool)        composition root: wires a concrete chip into the profiler.
 ```

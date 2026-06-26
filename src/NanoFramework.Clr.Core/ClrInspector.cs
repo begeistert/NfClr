@@ -419,6 +419,76 @@ public sealed class ClrInspector
         return new HeapSnapshot(total, used, free, blocks, freeBlocks, byKind);
     }
 
+    /// <summary>One live heap object: its address, managed type, byte size, and the addresses it references.</summary>
+    public readonly record struct HeapObject(uint Address, string Type, int Bytes, IReadOnlyList<uint> References);
+
+    /// <summary>
+    /// Walks the heap and returns every live object with its type and its outgoing object references —
+    /// the reference graph. In nanoCLR an object's fields are themselves heap blocks, so a field is a
+    /// reference exactly when its <c>dataType</c> is <c>DATATYPE_OBJECT</c>; no per-type metadata needed.
+    /// Feed this to a V8 .heapsnapshot and a heap viewer computes retained sizes / dominators / retainers.
+    /// </summary>
+    public IReadOnlyList<HeapObject> CaptureObjectGraph(uint executionEngineAddress)
+    {
+        var objects = new List<HeapObject>();
+        uint cluster = Rd(executionEngineAddress + _l.EE_Heap);
+        for (int c = 0; c < 64 && cluster >= _m.RamStart && cluster < _m.RamEnd; c++)
+        {
+            uint start = Rd(cluster + _l.CLUSTER_PayloadStart);
+            uint end = Rd(cluster + _l.CLUSTER_PayloadEnd);
+            if (start < _m.RamStart || end <= start || end > _m.RamEnd)
+            {
+                break;
+            }
+
+            for (uint ptr = start; ptr < end;)
+            {
+                ushort sz = Rh(ptr + _l.HB_SizeField);
+                if (sz == 0)
+                {
+                    break;
+                }
+
+                uint bytes = (uint)sz * _l.HB_Size;
+                byte dt = Rb(ptr);
+                if (dt != _l.DATATYPE_FreeBlock)
+                {
+                    var references = new List<uint>();
+                    if (dt == (byte)ClrDataType.Class || dt == (byte)ClrDataType.ValueType)
+                    {
+                        // Fields follow the 1-block header; an object-reference field has dataType OBJECT.
+                        for (uint i = 1; i < sz; i++)
+                        {
+                            uint field = ptr + i * _l.HB_Size;
+                            if (Rb(field) == (byte)ClrDataType.Object)
+                            {
+                                uint target = Rd(field + _l.HB_Data);
+                                if (target >= _m.RamStart && target < _m.RamEnd)
+                                {
+                                    references.Add(target);
+                                }
+                            }
+                        }
+                    }
+
+                    objects.Add(new HeapObject(ptr, KindOrType(ptr, dt), (int)bytes, references));
+                }
+
+                ptr += bytes;
+            }
+
+            uint next = Rd(cluster + _l.CLUSTER_Next);
+            if (next == cluster)
+            {
+                break;
+            }
+
+            cluster = next;
+        }
+
+        return objects;
+    }
+
     /// <summary>Cumulative GC counters from <c>g_CLR_RT_GarbageCollector</c>: collections run, and the heap size/free at the last GC.</summary>
     public readonly record struct GcStats(uint Collections, uint TotalBytes, uint FreeBytes);
 

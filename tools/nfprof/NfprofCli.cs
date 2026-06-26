@@ -44,9 +44,9 @@ public static class NfprofCli
         }
 
         string format = (Get("format") ?? "markdown").ToLowerInvariant();
-        if (format is not ("markdown" or "md" or "json" or "speedscope"))
+        if (format is not ("markdown" or "md" or "json" or "speedscope" or "heapsnapshot"))
         {
-            error.WriteLine($"unknown format '{format}' (markdown|json|speedscope).");
+            error.WriteLine($"unknown format '{format}' (markdown|json|speedscope|heapsnapshot).");
             return 2;
         }
 
@@ -78,6 +78,7 @@ public static class NfprofCli
                 "speedscope" => report.Calls is not null
                     ? Speedscope.FromCallProfile(report.Calls)
                     : throw new ArgumentException("speedscope needs a call profile — use the 'calls' command."),
+                "heapsnapshot" => V8HeapSnapshot.From(harness.Session.CaptureObjectGraph()),
                 _ => report.ToMarkdown(),
             };
 

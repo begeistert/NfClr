@@ -129,6 +129,10 @@ public sealed class ClrSession
     /// <summary>Snapshots the managed heap using an explicit <c>g_CLR_RT_ExecutionEngine</c> address.</summary>
     public ClrInspector.HeapSnapshot CaptureHeap(uint executionEngineAddress) => Clr.CaptureHeap(executionEngineAddress);
 
+    /// <summary>The managed-heap reference graph (objects + their outgoing references) — for a V8 heap snapshot.</summary>
+    public IReadOnlyList<ClrInspector.HeapObject> CaptureObjectGraph()
+        => Clr.CaptureObjectGraph(_host.ResolveSymbol("g_CLR_RT_ExecutionEngine"));
+
     /// <summary>GC counters, or null if <c>g_CLR_RT_GarbageCollector</c> isn't in the firmware manifest.</summary>
     public ClrInspector.GcStats? GcStats()
     {

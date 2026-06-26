@@ -268,7 +268,9 @@ public sealed class ClrInspector
             return string.Empty;
         }
 
-        return asmName + "!" + method;
+        // An InternalCall (e.g. Thread.Sleep or a blocking wait) carries no method name in the metadata —
+        // label it as an internal call instead of leaving a dangling "asm!".
+        return asmName + "!" + (method.Length == 0 ? "(internal call)" : method);
     }
 
     /// <summary>
@@ -285,6 +287,42 @@ public sealed class ClrInspector
         }
 
         return WalkFrames(Rd(thread + 336 + 8)); // CLR_RT_Thread.m_stackFrames.m_last (the top frame)
+    }
+
+    /// <summary>
+    /// The managed call stack of every live thread — those ready to run AND those parked (sleeping or
+    /// blocked) — each leaf → root. Unlike <see cref="CurrentStack"/> (only the scheduled thread), this
+    /// captures a thread sitting in Thread.Sleep or a blocking wait, so an idle / I-O-bound app reads as
+    /// wall-clock time spent in those frames — the way dotTrace shows it — not as an empty profile.
+    /// </summary>
+    public IReadOnlyList<IReadOnlyList<string>> AllThreadStacks(uint executionEngineAddress)
+    {
+        var stacks = new List<IReadOnlyList<string>>();
+
+        // m_threadsReady @ +304, m_threadsWaiting @ +316 — each a CLR_RT_DblLinkedList (m_first @ +0).
+        foreach (uint listHead in new[] { executionEngineAddress + 304, executionEngineAddress + 316 })
+        {
+            uint thread = Rd(listHead); // m_first
+            for (int t = 0; t < 32; t++)
+            {
+                // The list is intrusive — its 12-byte head doubles as the end sentinel — so stop when the
+                // link points back into the list struct (this also catches an empty list).
+                if ((thread >= listHead && thread < listHead + 12) || thread < _m.RamStart || thread >= _m.RamEnd)
+                {
+                    break;
+                }
+
+                List<string> frames = WalkFrames(Rd(thread + 336 + 8)); // CLR_RT_Thread.m_stackFrames.m_last
+                if (frames.Count > 0)
+                {
+                    stacks.Add(frames);
+                }
+
+                thread = Rd(thread + 4); // CLR_RT_HeapBlock_Node.nextBlock — the next thread
+            }
+        }
+
+        return stacks;
     }
 
     /// <summary>The managed call stack rooted at <paramref name="topFrame"/> (a CLR_RT_StackFrame), leaf → root.</summary>

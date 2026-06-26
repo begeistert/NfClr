@@ -361,13 +361,18 @@ public sealed class ClrSession
                 return;
             }
 
-            IReadOnlyList<string> leafToRoot = _clr.CurrentStack(_executionEngine);
-            if (leafToRoot.Count == 0)
+            // Sample every thread, not just the scheduled one: a sleeping or blocked thread still carries
+            // its stack (e.g. Main → Thread.Sleep), so an I/O-bound app profiles as time spent waiting —
+            // the way dotTrace shows it — instead of producing an empty profile.
+            foreach (IReadOnlyList<string> leafToRoot in _clr.AllThreadStacks(_executionEngine))
             {
-                return;
+                Tally(leafToRoot);
             }
+        }
 
-            // Leaf is the method executing at this sample — the dotTrace-style self count.
+        private void Tally(IReadOnlyList<string> leafToRoot)
+        {
+            // Leaf is the method executing (or waited in) at this sample — the dotTrace-style self count.
             string leaf = leafToRoot[0];
             _calls.TryGetValue(leaf, out int n);
             _calls[leaf] = n + 1;

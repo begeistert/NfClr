@@ -17,8 +17,8 @@ public class V8HeapSnapshotTests
         // Foo -> Bar; Bar -> nothing. So Foo is a root (nothing references it), Bar is referenced.
         var graph = new[]
         {
-            new ClrInspector.HeapObject(0x100, "Foo", 24, new uint[] { 0x200 }),
-            new ClrInspector.HeapObject(0x200, "Bar", 12, Array.Empty<uint>()),
+            new ClrInspector.HeapObject(0x100, "Foo", 24, new uint[] { 0x200 }, DataType: 17),
+            new ClrInspector.HeapObject(0x200, "Bar", 12, Array.Empty<uint>(), DataType: 17),
         };
 
         using var doc = JsonDocument.Parse(V8HeapSnapshot.From(graph));

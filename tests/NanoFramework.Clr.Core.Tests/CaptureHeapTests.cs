@@ -1,3 +1,4 @@
+using System.Linq;
 using NanoFramework.Clr;
 using Xunit;
 
@@ -78,5 +79,57 @@ public class CaptureHeapTests
 
         Assert.Equal(0, snap.TotalBytes);
         Assert.Empty(snap.ByKind);
+    }
+
+    [Fact]
+    public void CaptureObjectGraph_reads_field_array_and_string_references()
+    {
+        var mem = new FakeMemory(0x20000000, 0x10000);
+        const uint Ee = 0x20001000, Cluster = 0x20002000, Payload = 0x20002100;
+        uint a = Payload, b = a + 24, c = b + 36, d = c + 12, e = d + 12;
+
+        mem.Word(Ee + 256, Cluster);
+        mem.Word(Cluster + 4, 0);
+        mem.Word(Cluster + 24, Payload);
+        mem.Word(Cluster + 28, e + 24); // payload end (E is 2 blocks = 24 B)
+
+        // A: a Class (2 blocks); its one field is an OBJECT reference to B.
+        mem.Byte(a, 17);
+        mem.Half(a + 2, 2);
+        mem.Byte(a + 12, 16);  // field block dataType = OBJECT
+        mem.Word(a + 16, b);   // field value = &B
+
+        // B: a reference SZARRAY (3 blocks) of two elements -> C, D.
+        mem.Byte(b, 19);
+        mem.Half(b + 2, 3);
+        mem.Word(b + 12, 2);   // m_numOfElements
+        mem.Byte(b + 17, 4);   // m_sizeOfElement
+        mem.Byte(b + 18, 1);   // m_fReference
+        mem.Word(b + 20, c);
+        mem.Word(b + 24, d);
+
+        // C, D: plain Classes (1 block each).
+        mem.Byte(c, 17);
+        mem.Half(c + 2, 1);
+        mem.Byte(d, 17);
+        mem.Half(d + 2, 1);
+
+        // E: a String (2 blocks) whose value pointer -> "Hi".
+        mem.Byte(e, 15);
+        mem.Half(e + 2, 2);
+        mem.Word(e + 4, 0x20003000);
+        mem.Byte(0x20003000, (byte)'H');
+        mem.Byte(0x20003001, (byte)'i');
+        mem.Byte(0x20003002, 0);
+
+        var byAddr = new ClrInspector(mem, typeSystemAddress: 0)
+            .CaptureObjectGraph(Ee)
+            .ToDictionary(o => o.Address);
+
+        Assert.Equal(5, byAddr.Count);
+        Assert.Equal(new[] { b }, byAddr[a].References);        // field reference
+        Assert.Equal(new[] { c, d }, byAddr[b].References);     // array element references
+        Assert.Empty(byAddr[c].References);
+        Assert.Equal("\"Hi\"", byAddr[e].Label);               // string value as label
     }
 }

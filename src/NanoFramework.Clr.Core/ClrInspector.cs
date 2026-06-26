@@ -419,8 +419,11 @@ public sealed class ClrInspector
         return new HeapSnapshot(total, used, free, blocks, freeBlocks, byKind);
     }
 
-    /// <summary>One live heap object: its address, managed type, byte size, and the addresses it references.</summary>
-    public readonly record struct HeapObject(uint Address, string Type, int Bytes, IReadOnlyList<uint> References);
+    /// <summary>
+    /// One live heap object: its address, a display label (managed type, or a string's value), byte size,
+    /// the addresses it references, and its raw <c>dataType</c> (so a viewer can render arrays/strings).
+    /// </summary>
+    public readonly record struct HeapObject(uint Address, string Label, int Bytes, IReadOnlyList<uint> References, byte DataType);
 
     /// <summary>
     /// Walks the heap and returns every live object with its type and its outgoing object references —
@@ -454,6 +457,8 @@ public sealed class ClrInspector
                 if (dt != _l.DATATYPE_FreeBlock)
                 {
                     var references = new List<uint>();
+                    string label = KindOrType(ptr, dt);
+
                     if (dt == (byte)ClrDataType.Class || dt == (byte)ClrDataType.ValueType)
                     {
                         // Fields follow the 1-block header; an object-reference field has dataType OBJECT.
@@ -462,16 +467,29 @@ public sealed class ClrInspector
                             uint field = ptr + i * _l.HB_Size;
                             if (Rb(field) == (byte)ClrDataType.Object)
                             {
-                                uint target = Rd(field + _l.HB_Data);
-                                if (target >= _m.RamStart && target < _m.RamEnd)
-                                {
-                                    references.Add(target);
-                                }
+                                AddReference(references, Rd(field + _l.HB_Data));
                             }
                         }
                     }
+                    else if (dt == (byte)ClrDataType.SzArray && Rb(ptr + 18) != 0)
+                    {
+                        // m_fReference @ +18: the elements are object references. Each is m_sizeOfElement
+                        // bytes from the data offset (m_numOfElements @ +12, m_sizeOfElement @ +17).
+                        uint count = Rd(ptr + _l.ARR_NumElems);
+                        byte elementSize = Rb(ptr + _l.ARR_SizeElem);
+                        for (uint i = 0; i < count && i < 4096 && elementSize >= 4; i++)
+                        {
+                            AddReference(references, Rd(ptr + _l.ARR_DataOff + (i * elementSize)));
+                        }
+                    }
+                    else if (dt == (byte)ClrDataType.String)
+                    {
+                        // m_data.string holds a pointer to the UTF-8 value; show it (truncated) as the label.
+                        string value = CStr(Rd(ptr + _l.HB_Data));
+                        label = "\"" + (value.Length > 32 ? value.Substring(0, 32) + "…" : value) + "\"";
+                    }
 
-                    objects.Add(new HeapObject(ptr, KindOrType(ptr, dt), (int)bytes, references));
+                    objects.Add(new HeapObject(ptr, label, (int)bytes, references, dt));
                 }
 
                 ptr += bytes;
@@ -487,6 +505,14 @@ public sealed class ClrInspector
         }
 
         return objects;
+    }
+
+    private void AddReference(List<uint> references, uint target)
+    {
+        if (target >= _m.RamStart && target < _m.RamEnd)
+        {
+            references.Add(target);
+        }
     }
 
     /// <summary>Cumulative GC counters from <c>g_CLR_RT_GarbageCollector</c>: collections run, and the heap size/free at the last GC.</summary>

@@ -67,12 +67,14 @@ public static class V8HeapSnapshot
             edges.AddRange(new long[] { 1 /*element*/, e, (long)rootTargets[e] * NodeFields });
         }
 
-        // Object nodes (edge_count counts only references that resolve to a captured object).
+        // Object nodes (edge_count counts only references that resolve to a captured object). The node
+        // type drives DevTools' rendering: 2=string (label is its value), 1=array, 3=object.
         long nextId = 2;
         foreach (ClrInspector.HeapObject o in graph)
         {
             int resolved = o.References.Count(r => nodeIndex.ContainsKey(r));
-            nodes.AddRange(new long[] { 3 /*object*/, Str(o.Type.Length == 0 ? "?" : o.Type), nextId++, o.Bytes, resolved, 0, 0 });
+            long nodeType = o.DataType switch { 15 => 2, 19 => 1, _ => 3 };
+            nodes.AddRange(new long[] { nodeType, Str(o.Label.Length == 0 ? "?" : o.Label), nextId++, o.Bytes, resolved, 0, 0 });
         }
 
         // Object edges, in node order (so they line up with each node's edge_count).

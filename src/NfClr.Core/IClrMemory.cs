@@ -1,4 +1,4 @@
-namespace NanoFramework.Clr;
+namespace NfClr;
 
 /// <summary>
 /// Random-access read of the target's address space — the one chip-specific thing the CLR walker

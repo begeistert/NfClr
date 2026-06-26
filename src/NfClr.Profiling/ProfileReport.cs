@@ -4,7 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace NanoFramework.Clr.Profiling;
+namespace NfClr.Profiling;
 
 /// <summary>
 /// A profiling result — any of a managed-heap snapshot, a heap allocation delta, and a method call

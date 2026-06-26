@@ -1,6 +1,6 @@
 using System;
 
-namespace NanoFramework.Clr;
+namespace NfClr;
 
 /// <summary>
 /// In-RAM struct offsets of a specific nanoCLR build, used to read managed state (e.g. a static

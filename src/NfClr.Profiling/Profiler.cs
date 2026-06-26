@@ -1,6 +1,6 @@
 using System;
 
-namespace NanoFramework.Clr.Profiling;
+namespace NfClr.Profiling;
 
 /// <summary>
 /// Captures profiling reports from a running CLR (<see cref="ClrSession"/>) — the orchestration on top

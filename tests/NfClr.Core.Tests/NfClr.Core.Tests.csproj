@@ -15,7 +15,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\NanoFramework.Clr.Profiling\NanoFramework.Clr.Profiling.csproj" />
+    <ProjectReference Include="..\..\src\NfClr.Core\NfClr.Core.csproj" />
   </ItemGroup>
 
 </Project>

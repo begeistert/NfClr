@@ -1,8 +1,8 @@
 using System.Collections.Generic;
-using NanoFramework.Clr;
+using NfClr;
 using Xunit;
 
-namespace NanoFramework.Clr.Core.Tests;
+namespace NfClr.Core.Tests;
 
 public class ClrLayoutTests
 {

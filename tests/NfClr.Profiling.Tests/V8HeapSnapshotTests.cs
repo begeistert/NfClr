@@ -1,10 +1,10 @@
 using System;
 using System.Text.Json;
-using NanoFramework.Clr;
-using NanoFramework.Clr.Profiling;
+using NfClr;
+using NfClr.Profiling;
 using Xunit;
 
-namespace NanoFramework.Clr.Profiling.Tests;
+namespace NfClr.Profiling.Tests;
 
 // Validates the V8 .heapsnapshot emitter against a fabricated reference graph — no emulator. A valid
 // snapshot is one Chrome DevTools can load: node_count/edge_count consistent with the flat arrays, the

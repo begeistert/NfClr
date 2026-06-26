@@ -9,7 +9,7 @@
 
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>nfprof</ToolCommandName>
-    <PackageId>NanoFramework.Clr.Tool</PackageId>
+    <PackageId>NfClr.Tool</PackageId>
     <Description>
       nfprof — a CLI profiler for .NET nanoFramework. Boots a deployment on the emulator and emits a
       managed-heap/call report (Markdown, JSON, speedscope). The composition root: the only piece that
@@ -24,7 +24,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\NanoFramework.Clr.Profiling\NanoFramework.Clr.Profiling.csproj" />
+    <ProjectReference Include="..\..\src\NfClr.Profiling\NfClr.Profiling.csproj" />
     <!-- The RP2040 chip adapter (Rp2040ClrHost + boot). Cross-repo project ref now; a package
          reference to the published test kit once it ships. STM32/ESP32 adapters get added here too. -->
     <ProjectReference Include="..\..\..\RP2040Sharp\src\RP2040Sharp.NanoFramework.TestKit\RP2040Sharp.NanoFramework.TestKit.csproj" />

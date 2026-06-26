@@ -1,10 +1,10 @@
 using System.Collections.Generic;
 using System.Text.Json;
-using NanoFramework.Clr;
-using NanoFramework.Clr.Profiling;
+using NfClr;
+using NfClr.Profiling;
 using Xunit;
 
-namespace NanoFramework.Clr.Profiling.Tests;
+namespace NfClr.Profiling.Tests;
 
 // These tests build reports from fabricated snapshots/profiles — no emulator, no chip — which is the
 // point: the profiling layer depends only on the chip-agnostic core data models.

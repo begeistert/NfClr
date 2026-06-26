@@ -1,4 +1,4 @@
-namespace NanoFramework.Clr;
+namespace NfClr;
 
 /// <summary>
 /// Sees every executed instruction during a profiled run — the chip-agnostic counterpart of an

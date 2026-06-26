@@ -1,7 +1,7 @@
 using System.Text.Json;
-using NanoFramework.Clr;
+using NfClr;
 
-namespace NanoFramework.Clr.Tool;
+namespace NfClr.Tool;
 
 // `nfprof manifest <elf>`: dumps the firmware descriptor (symbols + layout + native checksums), all
 // derived from the ELF, as JSON. The derivation itself lives in Core (FirmwareElf), shared with the test kit.

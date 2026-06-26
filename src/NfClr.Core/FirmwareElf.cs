@@ -4,7 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 
-namespace NanoFramework.Clr;
+namespace NfClr;
 
 // Symbol addresses + struct layout + native-assembly checksums, all read straight from a nanoCLR ELF —
 // so nothing about the firmware is hardcoded or hand-written.

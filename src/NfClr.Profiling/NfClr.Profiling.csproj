@@ -6,9 +6,9 @@
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>disable</ImplicitUsings>
 
-    <PackageId>NanoFramework.Clr.Profiling</PackageId>
+    <PackageId>NfClr.Profiling</PackageId>
     <Description>
-      A dotMemory/dotTrace-style profiler for a running nanoFramework CLR, built on NanoFramework.Clr.Core.
+      A dotMemory/dotTrace-style profiler for a running nanoFramework CLR, built on NfClr.Core.
       Captures managed-heap snapshots and method call profiles, diffs them, and emits reports as Markdown
       (CI/PR), JSON (source of truth) and speedscope (open flame-graph viewer). Chip-agnostic — works over
       any IClrHost the per-chip test kits supply.
@@ -22,7 +22,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\NanoFramework.Clr.Core\NanoFramework.Clr.Core.csproj" />
+    <ProjectReference Include="..\NfClr.Core\NfClr.Core.csproj" />
   </ItemGroup>
 
 </Project>

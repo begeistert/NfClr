@@ -3,7 +3,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace NanoFramework.Clr.Profiling;
+namespace NfClr.Profiling;
 
 /// <summary>
 /// Emits a <see cref="ClrCallProfile"/> as a <see href="https://www.speedscope.app">speedscope</see>

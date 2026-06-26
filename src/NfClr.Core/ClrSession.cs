@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace NanoFramework.Clr;
+namespace NfClr;
 
 /// <summary>One aggregated call stack (root → leaf) and how many samples hit it — a flame-graph row.</summary>
 public sealed record ClrStackSample(IReadOnlyList<string> Frames, int Count);

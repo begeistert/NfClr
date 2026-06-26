@@ -1,7 +1,7 @@
-using NanoFramework.Clr.Profiling;
+using NfClr.Profiling;
 using RP2040Sharp.NanoFramework.TestKit;
 
-namespace NanoFramework.Clr.Tool;
+namespace NfClr.Tool;
 
 /// <summary>
 /// The nfprof command line, factored out of <c>Program</c> so it is testable (output and errors go to

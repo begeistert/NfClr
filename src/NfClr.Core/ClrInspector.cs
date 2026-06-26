@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Text;
 
-namespace NanoFramework.Clr;
+namespace NfClr;
 
 /// <summary>
 /// Reads managed state out of a running nanoCLR by walking its in-RAM data structures with a

@@ -1,8 +1,8 @@
 using System.Linq;
-using NanoFramework.Clr;
+using NfClr;
 using Xunit;
 
-namespace NanoFramework.Clr.Core.Tests;
+namespace NfClr.Core.Tests;
 
 // Exercises the heap walk against a hand-built synthetic RAM image — no emulator, no chip. Proves the
 // core logic in isolation and that the RAM window now comes from IClrMemory (not a baked-in constant).

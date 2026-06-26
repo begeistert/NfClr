@@ -99,7 +99,9 @@ public static class FirmwareElf
             }
         }
 
-        // CLR_RT_NativeAssemblyData per native assembly: name (char* @ +0), checksum @ +4.
+        // CLR_RT_NativeAssemblyData per native assembly: name + checksum, offsets from DWARF like the rest.
+        int nameOff = dwarf.GetValueOrDefault("CLR_RT_NativeAssemblyData.m_szAssemblyName", 0);
+        int sumOff = dwarf.GetValueOrDefault("CLR_RT_NativeAssemblyData.m_checkSum", 4);
         var checksums = new Dictionary<string, uint>();
         foreach (ElfImage.Symbol s in symbols)
         {
@@ -108,10 +110,10 @@ public static class FirmwareElf
                 continue;
             }
 
-            string asmName = image.ReadCStrAt(image.ReadU32At(s.Value));
+            string asmName = image.ReadCStrAt(image.ReadU32At(s.Value + (uint)nameOff));
             if (asmName.Length > 0)
             {
-                checksums[asmName] = image.ReadU32At(s.Value + 4);
+                checksums[asmName] = image.ReadU32At(s.Value + (uint)sumOff);
             }
         }
 

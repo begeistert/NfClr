@@ -7,18 +7,6 @@ namespace NanoFramework.Clr.Tool;
 // derived from the ELF, as JSON. The derivation itself lives in Core (FirmwareElf), shared with the test kit.
 internal static class FirmwareManifest
 {
-    private static readonly (string Name, string Pattern)[] Wanted =
-    {
-        ("g_CLR_RT_TypeSystem", @"\bg_CLR_RT_TypeSystem$"),
-        ("g_CLR_RT_ExecutionEngine", @"\bg_CLR_RT_ExecutionEngine$"),
-        ("g_CLR_RT_GarbageCollector", @"\bg_CLR_RT_GarbageCollector$"),
-        ("Execute_IL", @"CLR_RT_Thread\d+Execute_IL"),
-        ("NativeAddProgram", @"Library_.*PioBlock\d+NativeAddProgram.*STATIC"),
-        ("PioBlock.NativeAddProgram", @"Library_.*PioBlock\d+NativeAddProgram.*STATIC"),
-        ("c_CLR_StringTable_Data", @"c_CLR_StringTable_Data$"),
-        ("c_CLR_StringTable_Lookup", @"c_CLR_StringTable_Lookup$"),
-    };
-
     public static int Generate(string? elfPath, string? outPath, TextWriter output, TextWriter error)
     {
         if (elfPath is null)
@@ -36,7 +24,10 @@ internal static class FirmwareManifest
         FirmwareDescriptor d;
         try
         {
-            d = FirmwareElf.Read(File.ReadAllBytes(elfPath), Wanted);
+            d = FirmwareElf.Read(
+                File.ReadAllBytes(elfPath),
+                ("NativeAddProgram", "PioBlock.NativeAddProgram"),
+                ("PioBlock.NativeAddProgram", "PioBlock.NativeAddProgram"));
         }
         catch (Exception ex)
         {

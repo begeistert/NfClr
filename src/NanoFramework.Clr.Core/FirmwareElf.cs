@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
-using System.Text.RegularExpressions;
 
 namespace NanoFramework.Clr;
 
@@ -45,29 +44,45 @@ public static class FirmwareElf
         ("SOT", new[] { "CLR_RECORD_ASSEMBLY.startOfTables" }),
     };
 
-    public static FirmwareDescriptor Read(byte[] elf, IReadOnlyList<(string Name, string Pattern)> symbolPatterns)
+    // Generic nanoCLR runtime symbols, by clean (demangled) name. Chip-specific ones (the PIO native call)
+    // are passed in by the caller.
+    public static readonly (string Name, string Match)[] CoreSymbols =
+    {
+        ("g_CLR_RT_TypeSystem", "g_CLR_RT_TypeSystem"),
+        ("g_CLR_RT_ExecutionEngine", "g_CLR_RT_ExecutionEngine"),
+        ("g_CLR_RT_GarbageCollector", "g_CLR_RT_GarbageCollector"),
+        ("Execute_IL", "CLR_RT_Thread.Execute_IL"),
+        ("c_CLR_StringTable_Data", "c_CLR_StringTable_Data"),
+        ("c_CLR_StringTable_Lookup", "c_CLR_StringTable_Lookup"),
+    };
+
+    public static FirmwareDescriptor Read(byte[] elf, params (string Name, string Match)[] extra)
     {
         var image = new ElfImage(elf);
         List<ElfImage.Symbol> symbols = image.Symbols().ToList();
+        var clean = symbols.Select(s => (Name: Demangle(s.Name), s.Value)).ToList();
 
+        // Resolve by clean qualified name: exact, else a qualified substring (covers the signature-mangled
+        // native-method stubs the metadata processor emits).
         var resolved = new Dictionary<string, uint>();
-        foreach ((string name, string pattern) in symbolPatterns)
+        foreach ((string name, string match) in CoreSymbols.Concat(extra))
         {
-            var rx = new Regex(pattern);
-            foreach (ElfImage.Symbol s in symbols)
+            int i = clean.FindIndex(c => c.Name == match);
+            if (i < 0)
             {
-                if (rx.IsMatch(s.Name))
-                {
-                    resolved[name] = s.Value;
-                    break;
-                }
+                i = clean.FindIndex(c => c.Name.Contains(match));
+            }
+
+            if (i >= 0)
+            {
+                resolved[name] = clean[i].Value;
             }
         }
 
-        // c_CLR_StringTable_Size has no readable symbol; it equals the lookup table's u16 element count.
+        // c_CLR_StringTable_Size has no symbol; it equals the lookup table's u16 element count.
         foreach (ElfImage.Symbol s in symbols)
         {
-            if (s.Size > 0 && Regex.IsMatch(s.Name, @"c_CLR_StringTable_Lookup$"))
+            if (s.Size > 0 && Demangle(s.Name) == "c_CLR_StringTable_Lookup")
             {
                 resolved["c_CLR_StringTable_Size"] = s.Size / 2;
                 break;
@@ -118,6 +133,50 @@ public static class FirmwareElf
         }
 
         return new FirmwareDescriptor(resolved, layout, checksums);
+    }
+
+    // Minimal Itanium demangle to a qualified name: _ZN<len><part>..E -> "part.part"; _Z[L]<len><name> -> name.
+    private static string Demangle(string s)
+    {
+        if (s.StartsWith("_ZN"))
+        {
+            int i = 3;
+            var parts = new List<string>();
+            while (i < s.Length && char.IsDigit(s[i]))
+            {
+                int len = 0;
+                while (i < s.Length && char.IsDigit(s[i]))
+                {
+                    len = (len * 10) + (s[i] - '0');
+                    i++;
+                }
+
+                if (i + len > s.Length)
+                {
+                    break;
+                }
+
+                parts.Add(s.Substring(i, len));
+                i += len;
+            }
+
+            return string.Join(".", parts);
+        }
+
+        if (s.StartsWith("_Z"))
+        {
+            int i = s.StartsWith("_ZL") ? 3 : 2;
+            int len = 0;
+            while (i < s.Length && char.IsDigit(s[i]))
+            {
+                len = (len * 10) + (s[i] - '0');
+                i++;
+            }
+
+            return len > 0 && i + len <= s.Length ? s.Substring(i, len) : s;
+        }
+
+        return s;
     }
 }
 

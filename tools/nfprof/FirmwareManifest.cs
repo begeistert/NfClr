@@ -1,14 +1,13 @@
-using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace NanoFramework.Clr.Tool;
 
 /// <summary>
-/// Generates <c>firmware.manifest.json</c> (symbol name → address) by reading the nanoCLR ELF directly —
-/// no external <c>nm</c>, no Python. The profiler needs these addresses to find the CLR globals and the
-/// well-known string table in the emulated firmware's memory; deriving them from the ELF means they can
-/// never silently drift out of sync with the firmware build.
+/// Generates <c>firmware.manifest.json</c> from a nanoCLR ELF directly — no external <c>nm</c>, no
+/// Python. It carries the symbol addresses the profiler needs <em>and</em> the nanoCLR struct field
+/// offsets (read from DWARF), so the layout is derived from the firmware build rather than hardcoded —
+/// the profiler stays version-agnostic and the manifest can never silently drift out of sync.
 /// </summary>
 internal static class FirmwareManifest
 {
@@ -20,10 +19,38 @@ internal static class FirmwareManifest
         ("g_CLR_RT_GarbageCollector", @"\bg_CLR_RT_GarbageCollector$"),
         ("Execute_IL", @"CLR_RT_Thread\d+Execute_IL"),
         ("NativeAddProgram", @"Library_.*PioBlock\d+NativeAddProgram.*STATIC"),
-        // The global "well-known" string table: shared method/type names (e.g. "Sleep") live here, not in
-        // an assembly's own string heap, so the profiler needs these to name InternalCall frames.
         ("c_CLR_StringTable_Data", @"c_CLR_StringTable_Data$"),
         ("c_CLR_StringTable_Lookup", @"c_CLR_StringTable_Lookup$"),
+    };
+
+    // ClrLayout field → DWARF struct path(s). A single path is "Struct.member" (or "Struct" for a byte
+    // size); multiple paths are nested members whose offsets are summed (e.g. m_call.m_assm).
+    private static readonly (string Field, string[] Path)[] LayoutFields =
+    {
+        ("TS_Assemblies", new[] { "CLR_RT_TypeSystem.m_assemblies" }),
+        ("TS_AssembliesMax", new[] { "CLR_RT_TypeSystem.m_assembliesMax" }),
+        ("ASM_Header", new[] { "CLR_RT_Assembly.m_header" }),
+        ("ASM_Name", new[] { "CLR_RT_Assembly.m_szName" }),
+        ("ASM_StaticFields", new[] { "CLR_RT_Assembly.m_pStaticFields" }),
+        ("ASM_XrefFieldDef", new[] { "CLR_RT_Assembly.m_pCrossReference_FieldDef" }),
+        ("ASM_TablesSize", new[] { "CLR_RT_Assembly.m_pTablesSize" }),
+        ("HB_Size", new[] { "CLR_RT_HeapBlock" }),
+        ("HB_Data", new[] { "CLR_RT_HeapBlock.m_data" }),
+        ("EE_Heap", new[] { "CLR_RT_ExecutionEngine.m_heap" }),
+        ("EE_CurrentThread", new[] { "CLR_RT_ExecutionEngine.m_currentThread" }),
+        ("EE_ThreadsReady", new[] { "CLR_RT_ExecutionEngine.m_threadsReady" }),
+        ("EE_ThreadsWaiting", new[] { "CLR_RT_ExecutionEngine.m_threadsWaiting" }),
+        ("TH_StackFrames", new[] { "CLR_RT_Thread.m_stackFrames" }),
+        ("SF_CallAssm", new[] { "CLR_RT_StackFrame.m_call", "CLR_RT_MethodDef_Instance.m_assm" }),
+        ("SF_CallTarget", new[] { "CLR_RT_StackFrame.m_call", "CLR_RT_MethodDef_Instance.m_target" }),
+        ("ARR_NumElems", new[] { "CLR_RT_HeapBlock_Array.m_numOfElements" }),
+        ("ARR_SizeElem", new[] { "CLR_RT_HeapBlock_Array.m_sizeOfElement" }),
+        ("CLUSTER_PayloadStart", new[] { "CLR_RT_HeapCluster.m_payloadStart" }),
+        ("CLUSTER_PayloadEnd", new[] { "CLR_RT_HeapCluster.m_payloadEnd" }),
+        ("TD_Name", new[] { "CLR_RECORD_TYPEDEF.name" }),
+        ("FD_Name", new[] { "CLR_RECORD_FIELDDEF.name" }),
+        ("MD_Name", new[] { "CLR_RECORD_METHODDEF.name" }),
+        ("SOT", new[] { "CLR_RECORD_ASSEMBLY.startOfTables" }),
     };
 
     public static int Generate(string? elfPath, string? outPath, TextWriter output, TextWriter error)
@@ -40,25 +67,35 @@ internal static class FirmwareManifest
             return 2;
         }
 
-        List<ElfSymbol> symbols;
+        ElfImage elf;
         try
         {
-            symbols = ReadSymbols(File.ReadAllBytes(elfPath));
+            elf = new ElfImage(File.ReadAllBytes(elfPath));
         }
         catch (Exception ex)
         {
-            error.WriteLine($"could not read ELF symbols: {ex.Message}");
+            error.WriteLine($"could not read ELF: {ex.Message}");
             return 1;
         }
 
+        List<ElfImage.Symbol> symbols = elf.Symbols().ToList();
         var resolved = new Dictionary<string, string>();
         foreach ((string name, string pattern) in Wanted)
         {
             var rx = new Regex(pattern);
-            ElfSymbol? hit = Find(symbols, s => rx.IsMatch(s.Name));
-            if (hit is { } s)
+            ElfImage.Symbol? hit = null;
+            foreach (ElfImage.Symbol s in symbols)
             {
-                resolved[name] = "0x" + s.Value.ToString("x");
+                if (rx.IsMatch(s.Name))
+                {
+                    hit = s;
+                    break;
+                }
+            }
+
+            if (hit is { } sym)
+            {
+                resolved[name] = "0x" + sym.Value.ToString("x");
             }
             else
             {
@@ -68,17 +105,49 @@ internal static class FirmwareManifest
 
         // c_CLR_StringTable_Size is a compile-time constant (no readable symbol) but equals the lookup
         // table's element count — one u16 per well-known string — so derive it from that symbol's byte size.
-        ElfSymbol? lookup = Find(symbols, s => Regex.IsMatch(s.Name, @"c_CLR_StringTable_Lookup$"));
-        if (lookup is { Size: > 0 } l)
+        foreach (ElfImage.Symbol s in symbols)
         {
-            resolved["c_CLR_StringTable_Size"] = "0x" + (l.Size / 2).ToString("x");
-        }
-        else
-        {
-            error.WriteLine("WARNING: c_CLR_StringTable_Lookup size not found — well-known names won't resolve");
+            if (Regex.IsMatch(s.Name, @"c_CLR_StringTable_Lookup$") && s.Size > 0)
+            {
+                resolved["c_CLR_StringTable_Size"] = "0x" + (s.Size / 2).ToString("x");
+                break;
+            }
         }
 
-        string json = JsonSerializer.Serialize(new { symbols = resolved }, new JsonSerializerOptions { WriteIndented = true });
+        // Struct field offsets, read from DWARF, so the in-memory layout is derived from the build rather
+        // than hardcoded. Each ClrLayout field maps to a DWARF path (nested members are summed).
+        Dictionary<string, int> dwarf = DwarfStructs.ReadLayouts(elf);
+        var layout = new Dictionary<string, string>();
+        foreach ((string field, string[] path) in LayoutFields)
+        {
+            int sum = 0;
+            bool ok = true;
+            foreach (string part in path)
+            {
+                if (dwarf.TryGetValue(part, out int v))
+                {
+                    sum += v;
+                }
+                else
+                {
+                    ok = false;
+                    break;
+                }
+            }
+
+            if (ok)
+            {
+                layout[field] = "0x" + sum.ToString("x");
+            }
+            else
+            {
+                error.WriteLine($"WARNING: layout '{field}' ({string.Join(" + ", path)}) not found in DWARF");
+            }
+        }
+
+        string json = JsonSerializer.Serialize(
+            new { symbols = resolved, layout },
+            new JsonSerializerOptions { WriteIndented = true });
         if (outPath is not null)
         {
             File.WriteAllText(outPath, json + "\n");
@@ -90,91 +159,5 @@ internal static class FirmwareManifest
         }
 
         return 0;
-    }
-
-    private static ElfSymbol? Find(List<ElfSymbol> symbols, Func<ElfSymbol, bool> match)
-    {
-        foreach (ElfSymbol s in symbols)
-        {
-            if (match(s))
-            {
-                return s;
-            }
-        }
-
-        return null;
-    }
-
-    private readonly record struct ElfSymbol(string Name, uint Value, uint Size);
-
-    // Minimal ELF32 little-endian symbol-table reader (enough for an ARM nanoCLR image).
-    private static List<ElfSymbol> ReadSymbols(byte[] elf)
-    {
-        if (elf.Length < 0x34 || elf[0] != 0x7F || elf[1] != (byte)'E' || elf[2] != (byte)'L' || elf[3] != (byte)'F')
-        {
-            throw new InvalidDataException("not an ELF file");
-        }
-
-        if (elf[4] != 1 || elf[5] != 1)
-        {
-            throw new InvalidDataException("expected a little-endian ELF32 image");
-        }
-
-        uint U32(int o) => BitConverter.ToUInt32(elf, o);
-        ushort U16(int o) => BitConverter.ToUInt16(elf, o);
-
-        uint shoff = U32(0x20);          // e_shoff
-        ushort shentsize = U16(0x2E);    // e_shentsize
-        ushort shnum = U16(0x30);        // e_shnum
-
-        var result = new List<ElfSymbol>();
-        for (int i = 0; i < shnum; i++)
-        {
-            int sh = (int)shoff + (i * shentsize);
-            if (U32(sh + 4) != 2)        // sh_type == SHT_SYMTAB
-            {
-                continue;
-            }
-
-            uint symOff = U32(sh + 0x10);    // sh_offset
-            uint symSize = U32(sh + 0x14);   // sh_size
-            uint strIndex = U32(sh + 0x18);  // sh_link → the string-table section
-            uint entSize = U32(sh + 0x24);   // sh_entsize
-            if (entSize == 0)
-            {
-                entSize = 16;
-            }
-
-            uint strOff = U32((int)(shoff + (strIndex * shentsize)) + 0x10);
-
-            for (uint o = 0; o + entSize <= symSize; o += entSize)
-            {
-                int s = (int)(symOff + o);
-                uint nameIdx = U32(s);       // st_name (offset into the string table)
-                if (nameIdx == 0)
-                {
-                    continue;
-                }
-
-                string name = ReadCStr(elf, (int)(strOff + nameIdx));
-                if (name.Length > 0)
-                {
-                    result.Add(new ElfSymbol(name, U32(s + 4) /*st_value*/, U32(s + 8) /*st_size*/));
-                }
-            }
-        }
-
-        return result;
-    }
-
-    private static string ReadCStr(byte[] data, int offset)
-    {
-        int end = offset;
-        while (end < data.Length && data[end] != 0)
-        {
-            end++;
-        }
-
-        return Encoding.ASCII.GetString(data, offset, end - offset);
     }
 }

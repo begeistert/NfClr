@@ -302,13 +302,13 @@ public sealed class ClrInspector
     /// </summary>
     public IReadOnlyList<string> CurrentStack(uint executionEngineAddress)
     {
-        uint thread = Rd(executionEngineAddress + 344); // m_currentThread
+        uint thread = Rd(executionEngineAddress + _l.EE_CurrentThread);
         if (thread < _m.RamStart || thread >= _m.RamEnd)
         {
             return Array.Empty<string>();
         }
 
-        return WalkFrames(Rd(thread + 336 + 8)); // CLR_RT_Thread.m_stackFrames.m_last (the top frame)
+        return WalkFrames(Rd(thread + _l.TH_StackFrames + 8)); // CLR_RT_Thread.m_stackFrames.m_last (top frame)
     }
 
     /// <summary>
@@ -321,8 +321,8 @@ public sealed class ClrInspector
     {
         var stacks = new List<IReadOnlyList<string>>();
 
-        // m_threadsReady @ +304, m_threadsWaiting @ +316 — each a CLR_RT_DblLinkedList (m_first @ +0).
-        foreach (uint listHead in new[] { executionEngineAddress + 304, executionEngineAddress + 316 })
+        // m_threadsReady / m_threadsWaiting — each a CLR_RT_DblLinkedList (m_first @ +0).
+        foreach (uint listHead in new[] { executionEngineAddress + _l.EE_ThreadsReady, executionEngineAddress + _l.EE_ThreadsWaiting })
         {
             uint thread = Rd(listHead); // m_first
             for (int t = 0; t < 32; t++)
@@ -334,13 +334,13 @@ public sealed class ClrInspector
                     break;
                 }
 
-                List<string> frames = WalkFrames(Rd(thread + 336 + 8)); // CLR_RT_Thread.m_stackFrames.m_last
+                List<string> frames = WalkFrames(Rd(thread + _l.TH_StackFrames + 8)); // m_stackFrames.m_last
                 if (frames.Count > 0)
                 {
                     stacks.Add(frames);
                 }
 
-                thread = Rd(thread + 4); // CLR_RT_HeapBlock_Node.nextBlock — the next thread
+                thread = Rd(thread + _l.CLUSTER_Next); // CLR_RT_HeapBlock_Node.nextBlock — the next thread
             }
         }
 

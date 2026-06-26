@@ -37,13 +37,14 @@ public sealed class ClrSession
     public ClrInspector Clr => _inspector ??= new ClrInspector(
         _host,
         _host.ResolveSymbol("g_CLR_RT_TypeSystem"),
+        ClrLayout.FromManifest(Resolve),
         wellKnownStringData: TryResolve("c_CLR_StringTable_Data"),
         wellKnownStringLookup: TryResolve("c_CLR_StringTable_Lookup"),
         wellKnownStringCount: TryResolve("c_CLR_StringTable_Size"));
 
-    // The well-known string table lets the inspector resolve shared method/type names (e.g. Thread.Sleep);
-    // older manifests lack it, so degrade gracefully to 0 (inspector then falls back to "(internal call)").
-    private uint TryResolve(string symbol)
+    // A manifest value by name, or null if absent — so struct-layout fields fall back to ClrLayout.Default
+    // and the well-known string table degrades gracefully on older manifests that lack these entries.
+    private uint? Resolve(string symbol)
     {
         try
         {
@@ -51,9 +52,11 @@ public sealed class ClrSession
         }
         catch (KeyNotFoundException)
         {
-            return 0;
+            return null;
         }
     }
+
+    private uint TryResolve(string symbol) => Resolve(symbol) ?? 0;
 
     /// <summary>The symbol/method last reached by a run-until-call (null if none).</summary>
     public string? LastReachedSymbol { get; private set; }

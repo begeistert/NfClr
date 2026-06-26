@@ -1,3 +1,5 @@
+using System;
+
 namespace NanoFramework.Clr;
 
 /// <summary>
@@ -70,6 +72,12 @@ public sealed record ClrLayout
     public uint HB_SizeField { get; init; }        // CLR_RT_HeapBlock.m_id.size (block count)
     public byte DATATYPE_FreeBlock { get; init; }  // m_id.dataType marking a free block
 
+    // CLR_RT_ExecutionEngine threads + CLR_RT_Thread — for the call-stack sampler.
+    public uint EE_CurrentThread { get; init; }    // m_currentThread
+    public uint EE_ThreadsReady { get; init; }     // m_threadsReady (DblLinkedList)
+    public uint EE_ThreadsWaiting { get; init; }   // m_threadsWaiting (DblLinkedList)
+    public uint TH_StackFrames { get; init; }      // CLR_RT_Thread.m_stackFrames (DblLinkedList)
+
     /// <summary>Offsets for the vendored RP_PICO (RP2040) nanoCLR build.</summary>
     public static ClrLayout Default { get; } = new()
     {
@@ -109,5 +117,48 @@ public sealed record ClrLayout
         CLUSTER_PayloadEnd = 28,
         HB_SizeField = 2,
         DATATYPE_FreeBlock = 24,
+        EE_CurrentThread = 344,
+        EE_ThreadsReady = 304,
+        EE_ThreadsWaiting = 316,
+        TH_StackFrames = 336,
     };
+
+    /// <summary>
+    /// Builds a layout from a firmware manifest's derived struct offsets, falling back to
+    /// <see cref="Default"/> for any field the manifest doesn't carry. <paramref name="resolve"/> returns
+    /// a field's offset by name (the <c>"layout"</c> entries from <c>nfprof manifest</c>) or null. This is
+    /// what keeps the profiler version-agnostic: the offsets come from the actual build, not hardcoded.
+    /// </summary>
+    public static ClrLayout FromManifest(Func<string, uint?> resolve)
+    {
+        ClrLayout d = Default;
+        uint U(string field, uint fallback) => resolve(field) ?? fallback;
+        return d with
+        {
+            TS_Assemblies = U(nameof(TS_Assemblies), d.TS_Assemblies),
+            TS_AssembliesMax = U(nameof(TS_AssembliesMax), d.TS_AssembliesMax),
+            ASM_Header = U(nameof(ASM_Header), d.ASM_Header),
+            ASM_Name = U(nameof(ASM_Name), d.ASM_Name),
+            ASM_StaticFields = U(nameof(ASM_StaticFields), d.ASM_StaticFields),
+            ASM_XrefFieldDef = U(nameof(ASM_XrefFieldDef), d.ASM_XrefFieldDef),
+            ASM_TablesSize = U(nameof(ASM_TablesSize), d.ASM_TablesSize),
+            HB_Size = U(nameof(HB_Size), d.HB_Size),
+            HB_Data = U(nameof(HB_Data), d.HB_Data),
+            SOT = U(nameof(SOT), d.SOT),
+            TD_Name = U(nameof(TD_Name), d.TD_Name),
+            FD_Name = U(nameof(FD_Name), d.FD_Name),
+            MD_Name = U(nameof(MD_Name), d.MD_Name),
+            SF_CallAssm = U(nameof(SF_CallAssm), d.SF_CallAssm),
+            SF_CallTarget = U(nameof(SF_CallTarget), d.SF_CallTarget),
+            ARR_NumElems = U(nameof(ARR_NumElems), d.ARR_NumElems),
+            ARR_SizeElem = U(nameof(ARR_SizeElem), d.ARR_SizeElem),
+            EE_Heap = U(nameof(EE_Heap), d.EE_Heap),
+            CLUSTER_PayloadStart = U(nameof(CLUSTER_PayloadStart), d.CLUSTER_PayloadStart),
+            CLUSTER_PayloadEnd = U(nameof(CLUSTER_PayloadEnd), d.CLUSTER_PayloadEnd),
+            EE_CurrentThread = U(nameof(EE_CurrentThread), d.EE_CurrentThread),
+            EE_ThreadsReady = U(nameof(EE_ThreadsReady), d.EE_ThreadsReady),
+            EE_ThreadsWaiting = U(nameof(EE_ThreadsWaiting), d.EE_ThreadsWaiting),
+            TH_StackFrames = U(nameof(TH_StackFrames), d.TH_StackFrames),
+        };
+    }
 }

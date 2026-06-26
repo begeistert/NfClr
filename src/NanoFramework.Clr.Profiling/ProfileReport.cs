@@ -29,8 +29,11 @@ public sealed class ProfileReport
     /// <summary>A method call profile, if captured.</summary>
     public ClrCallProfile? Calls { get; init; }
 
+    /// <summary>GC counters (collections run, heap size/free), if read.</summary>
+    public ClrInspector.GcStats? Gc { get; init; }
+
     /// <summary>How many of the top entries the Markdown breakdowns show (the rest are summed as "other").</summary>
-    public int Top { get; init; } = 12;
+    public int Top { get; set; } = 12;
 
     /// <summary>Renders the report as Markdown — for CI logs and PR comments.</summary>
     public string ToMarkdown()
@@ -52,6 +55,18 @@ public sealed class ProfileReport
             {
                 sb.Append("| ").Append(kind).Append(" | ").Append(count).Append(" | ").Append(bytes).AppendLine(" |");
             }
+        }
+
+        if (Gc is { } gc)
+        {
+            sb.AppendLine().AppendLine("## GC").AppendLine()
+              .Append("**").Append(gc.Collections).Append(" collections**");
+            if (gc.TotalBytes > 0)
+            {
+                sb.Append(" · ").Append(gc.FreeBytes).Append('/').Append(gc.TotalBytes).Append(" bytes free at last GC");
+            }
+
+            sb.AppendLine();
         }
 
         if (Allocated is { } delta)
@@ -131,6 +146,16 @@ public sealed class ProfileReport
                 ["instructions"] = calls.Instructions,
                 ["cycles"] = calls.Cycles,
                 ["counts"] = counts,
+            };
+        }
+
+        if (Gc is { } gc)
+        {
+            root["gc"] = new JsonObject
+            {
+                ["collections"] = gc.Collections,
+                ["totalBytes"] = gc.TotalBytes,
+                ["freeBytes"] = gc.FreeBytes,
             };
         }
 

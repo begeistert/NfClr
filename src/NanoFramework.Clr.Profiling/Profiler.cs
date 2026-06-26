@@ -9,9 +9,9 @@ namespace NanoFramework.Clr.Profiling;
 /// </summary>
 public static class Profiler
 {
-    /// <summary>Captures the current managed-heap snapshot (used/free + per-kind breakdown).</summary>
+    /// <summary>Captures the current managed-heap snapshot (used/free + per-type breakdown) and GC counters.</summary>
     public static ProfileReport Heap(ClrSession session, string title)
-        => new(title) { Heap = session.CaptureHeap() };
+        => new(title) { Heap = session.CaptureHeap(), Gc = session.GcStats() };
 
     /// <summary>
     /// Measures what <paramref name="operation"/> allocates: snapshots the heap, runs the operation
@@ -29,6 +29,7 @@ public static class Profiler
             Heap = after,
             Allocated = after.Since(before),
             Instructions = session.InstructionCount - startInstr,
+            Gc = session.GcStats(),
         };
     }
 

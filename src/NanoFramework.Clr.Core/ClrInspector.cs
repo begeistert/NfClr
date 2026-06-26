@@ -270,6 +270,46 @@ public sealed class ClrInspector
         return asmName + "!" + method;
     }
 
+    /// <summary>
+    /// The managed call stack rooted at <paramref name="frame"/> (a CLR_RT_StackFrame), leaf first: this
+    /// frame's method, then its caller's, and so on up the thread's frame chain. Bounded and RAM-checked,
+    /// so it stops cleanly on a non-frame value.
+    /// </summary>
+    public IReadOnlyList<string> StackFrom(uint frame)
+    {
+        var methods = new List<string>();
+        if (frame < _m.RamStart || frame >= _m.RamEnd)
+        {
+            return methods;
+        }
+
+        // The frame read from a register at Execute_IL entry may not be linked into the thread's frame
+        // list yet, so walk the owning thread's m_stackFrames list (top frame → bottom) instead, which is
+        // always consistent. Offsets: CLR_RT_StackFrame.m_owningThread @ 12; CLR_RT_Thread.m_stackFrames
+        // @ 336 (a DblLinkedList whose m_last @ +8 is the top frame); CLR_RT_HeapBlock_Node.prevBlock @ 8.
+        uint thread = Rd(frame + 12);
+        uint node = thread >= _m.RamStart && thread < _m.RamEnd ? Rd(thread + 336 + 8) : frame;
+
+        for (int depth = 0; depth < 64; depth++)
+        {
+            if (node < _m.RamStart || node >= _m.RamEnd)
+            {
+                break;
+            }
+
+            string method = MethodAt(node);
+            if (method.Length == 0)
+            {
+                break;
+            }
+
+            methods.Add(method); // top (leaf) → bottom (root)
+            node = Rd(node + 8); // prevBlock — the caller frame
+        }
+
+        return methods;
+    }
+
     // ---- instance heap objects (arrays) -------------------------------
 
     /// <summary>Element count of a managed array object (its <c>CLR_RT_HeapBlock_Array</c> header).</summary>
@@ -359,7 +399,7 @@ public sealed class ClrInspector
                 else
                 {
                     used += bytes;
-                    string kind = KindName(Rb(ptr));
+                    string kind = KindOrType(ptr, Rb(ptr));
                     byKind.TryGetValue(kind, out HeapKind e);
                     byKind[kind] = new HeapKind(e.Count + 1, e.Bytes + bytes);
                 }
@@ -377,6 +417,56 @@ public sealed class ClrInspector
         }
 
         return new HeapSnapshot(total, used, free, blocks, freeBlocks, byKind);
+    }
+
+    /// <summary>Cumulative GC counters from <c>g_CLR_RT_GarbageCollector</c>: collections run, and the heap size/free at the last GC.</summary>
+    public readonly record struct GcStats(uint Collections, uint TotalBytes, uint FreeBytes);
+
+    /// <summary>Reads the GC counters (m_numberOfGarbageCollections @ +8, m_totalBytes @ +28, m_freeBytes @ +32).</summary>
+    public GcStats ReadGcStats(uint garbageCollectorAddress)
+        => new(Rd(garbageCollectorAddress + 8), Rd(garbageCollectorAddress + 28), Rd(garbageCollectorAddress + 32));
+
+    // For an object block, the actual managed type name (e.g. "PioProgram"); for everything else, the
+    // kind label. Falls back to the kind if the type can't be resolved.
+    private string KindOrType(uint block, byte dataType)
+    {
+        if (dataType == (byte)ClrDataType.Class || dataType == (byte)ClrDataType.ValueType)
+        {
+            string type = TypeNameAt(block);
+            if (type.Length != 0)
+            {
+                return type;
+            }
+        }
+
+        return KindName(dataType);
+    }
+
+    // The managed type name of a heap object: its CLR_RT_TypeDef_Index (m_data.objectHeader.cls) packs an
+    // assembly index (high 16 bits) and a TypeDef record index (low 16 bits); resolve the record's name.
+    private string TypeNameAt(uint objectBlock)
+    {
+        uint typeDef = Rd(objectBlock + _l.HB_Data); // m_data.objectHeader.cls
+        int assemblyIndex = (int)(typeDef >> 16);
+        int typeIndex = (int)(typeDef & 0xFFFF);
+        if (assemblyIndex <= 0)
+        {
+            return string.Empty;
+        }
+
+        uint asm = Rd(_typeSystem + _l.TS_Assemblies + (uint)(assemblyIndex - 1) * 4);
+        if (asm < _m.RamStart || asm >= _m.RamEnd)
+        {
+            return string.Empty;
+        }
+
+        uint header = Rd(asm + _l.ASM_Header);
+        uint sot = header + _l.SOT;
+        uint typeDefTable = header + Rd(sot + (uint)_l.TBL_TypeDef * 4);
+        uint stringHeap = header + Rd(sot + (uint)_l.TBL_Strings * 4);
+        uint td = typeDefTable + (uint)typeIndex * _l.TD_Size;
+        string name = CStr(stringHeap + Rh(td + _l.TD_Name));
+        return Printable(name) ? name : string.Empty;
     }
 
     // Maps a CLR_RT_HeapBlock m_id.dataType to a human label for the heap breakdown.

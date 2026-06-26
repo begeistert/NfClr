@@ -1,10 +1,21 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace NanoFramework.Clr;
 
-/// <summary>A call-count profile: total instructions/cycles over a run and how often each managed method was entered.</summary>
-public sealed record ClrCallProfile(long Instructions, long Cycles, IReadOnlyDictionary<string, int> CallCounts);
+/// <summary>One aggregated call stack (root → leaf) and how many samples hit it — a flame-graph row.</summary>
+public sealed record ClrStackSample(IReadOnlyList<string> Frames, int Count);
+
+/// <summary>
+/// A call profile: total instructions/cycles, how often each method was entered, and the aggregated
+/// call stacks (for a flame graph) captured at each method entry.
+/// </summary>
+public sealed record ClrCallProfile(long Instructions, long Cycles, IReadOnlyDictionary<string, int> CallCounts)
+{
+    /// <summary>Aggregated call stacks (root → leaf) with sample weights — the flame graph.</summary>
+    public IReadOnlyList<ClrStackSample> Stacks { get; init; } = Array.Empty<ClrStackSample>();
+}
 
 /// <summary>
 /// Drives a running nanoCLR (via an <see cref="IClrHost"/>) to points of interest and reads managed
@@ -97,7 +108,7 @@ public sealed class ClrSession
         uint executeIl = _host.ResolveSymbol("Execute_IL");
         var prof = new CallProfiler(_host, Clr, executeIl);
         RunObserved(prof, until, maxInstructions);
-        return new ClrCallProfile(prof.Instructions, prof.CycleSpan, prof.Calls);
+        return new ClrCallProfile(prof.Instructions, prof.CycleSpan, prof.Calls) { Stacks = prof.Stacks };
     }
 
     // Drives the observed (profiled) execution path in chunks until done() holds or the budget runs out.
@@ -117,6 +128,19 @@ public sealed class ClrSession
 
     /// <summary>Snapshots the managed heap using an explicit <c>g_CLR_RT_ExecutionEngine</c> address.</summary>
     public ClrInspector.HeapSnapshot CaptureHeap(uint executionEngineAddress) => Clr.CaptureHeap(executionEngineAddress);
+
+    /// <summary>GC counters, or null if <c>g_CLR_RT_GarbageCollector</c> isn't in the firmware manifest.</summary>
+    public ClrInspector.GcStats? GcStats()
+    {
+        try
+        {
+            return Clr.ReadGcStats(_host.ResolveSymbol("g_CLR_RT_GarbageCollector"));
+        }
+        catch (KeyNotFoundException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>Element count of a managed <c>static int[]</c> field (a heap-allocated array object).</summary>
     public uint StaticArrayLength(string assembly, string field) => Clr.ReadArrayLength(ResolveStaticArray(assembly, field));
@@ -299,6 +323,7 @@ public sealed class ClrSession
         private readonly ClrInspector _clr;
         private readonly uint _executeIl;
         private readonly Dictionary<string, int> _calls = new();
+        private readonly Dictionary<string, (List<string> Frames, int Count)> _stacks = new();
         private long _firstCycle = -1;
 
         public CallProfiler(IClrHost host, ClrInspector clr, uint executeIl)
@@ -311,6 +336,9 @@ public sealed class ClrSession
         public long Instructions { get; private set; }
         public long CycleSpan { get; private set; }
         public IReadOnlyDictionary<string, int> Calls => _calls;
+
+        public IReadOnlyList<ClrStackSample> Stacks =>
+            _stacks.Values.Select(s => new ClrStackSample(s.Frames, s.Count)).ToList();
 
         public void OnInstruction(uint pc, long cycles)
         {
@@ -327,16 +355,30 @@ public sealed class ClrSession
                 return;
             }
 
-            string method = _clr.MethodAt(_host.ArgRegister(1));
-            if (method.Length == 0)
+            // The CLR_RT_StackFrame& is in arg register 0 or 1 — whichever resolves to a method.
+            uint frame = _clr.MethodAt(_host.ArgRegister(1)).Length != 0 ? _host.ArgRegister(1) : _host.ArgRegister(0);
+            IReadOnlyList<string> leafToRoot = _clr.StackFrom(frame);
+            if (leafToRoot.Count == 0)
             {
-                method = _clr.MethodAt(_host.ArgRegister(0));
+                return;
             }
 
-            if (method.Length != 0)
+            // Leaf is the method being entered — the dotTrace-style call count.
+            string leaf = leafToRoot[0];
+            _calls.TryGetValue(leaf, out int n);
+            _calls[leaf] = n + 1;
+
+            // Aggregate the full stack (root → leaf) for the flame graph.
+            var rootToLeaf = new List<string>(leafToRoot);
+            rootToLeaf.Reverse();
+            string key = string.Join(";", rootToLeaf);
+            if (_stacks.TryGetValue(key, out (List<string> Frames, int Count) e))
             {
-                _calls.TryGetValue(method, out int n);
-                _calls[method] = n + 1;
+                _stacks[key] = (e.Frames, e.Count + 1);
+            }
+            else
+            {
+                _stacks[key] = (rootToLeaf, 1);
             }
         }
     }

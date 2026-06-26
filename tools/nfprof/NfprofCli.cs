@@ -59,7 +59,12 @@ public static class NfprofCli
             string? until = Get("until");
             ProfileReport report = verb == "calls"
                 ? ProfileCalls(harness, Get("title"), until, Get("instructions"), error)
-                : ProfileMemory(harness, until, flags.ContainsKey("diff"), Get("title"), error);
+                : ProfileMemory(harness, Get("from"), until, flags.ContainsKey("diff"), Get("title"), error);
+
+            if (int.TryParse(Get("top"), out int top))
+            {
+                report.Top = top;
+            }
 
             if (!harness.Session.Clr.LooksValid())
             {
@@ -96,8 +101,14 @@ public static class NfprofCli
         }
     }
 
-    private static ProfileReport ProfileMemory(NanoClrHarness harness, string? until, bool diff, string? title, TextWriter error)
+    private static ProfileReport ProfileMemory(NanoClrHarness harness, string? from, string? until, bool diff, string? title, TextWriter error)
     {
+        // Optional baseline point: run there first, so a --diff measures from --from to --until (else from boot).
+        if (from is not null && !harness.RunUntilNativeCall(from))
+        {
+            error.WriteLine($"warning: never reached baseline symbol '{from}'.");
+        }
+
         if (diff)
         {
             return Profiler.MeasureAllocation(

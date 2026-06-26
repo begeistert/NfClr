@@ -34,7 +34,26 @@ public sealed class ClrSession
     public IClrHost Host => _host;
 
     /// <summary>Reads managed CLR state out of the host (needs <c>g_CLR_RT_TypeSystem</c> resolvable).</summary>
-    public ClrInspector Clr => _inspector ??= new ClrInspector(_host, _host.ResolveSymbol("g_CLR_RT_TypeSystem"));
+    public ClrInspector Clr => _inspector ??= new ClrInspector(
+        _host,
+        _host.ResolveSymbol("g_CLR_RT_TypeSystem"),
+        wellKnownStringData: TryResolve("c_CLR_StringTable_Data"),
+        wellKnownStringLookup: TryResolve("c_CLR_StringTable_Lookup"),
+        wellKnownStringCount: TryResolve("c_CLR_StringTable_Size"));
+
+    // The well-known string table lets the inspector resolve shared method/type names (e.g. Thread.Sleep);
+    // older manifests lack it, so degrade gracefully to 0 (inspector then falls back to "(internal call)").
+    private uint TryResolve(string symbol)
+    {
+        try
+        {
+            return _host.ResolveSymbol(symbol);
+        }
+        catch (KeyNotFoundException)
+        {
+            return 0;
+        }
+    }
 
     /// <summary>The symbol/method last reached by a run-until-call (null if none).</summary>
     public string? LastReachedSymbol { get; private set; }

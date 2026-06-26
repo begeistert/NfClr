@@ -22,9 +22,15 @@ public static class NfprofCli
         Dictionary<string, string> flags = ParseFlags(args, 1);
         string? Get(string name) => flags.TryGetValue(name, out string? v) ? v : null;
 
+        if (verb == "manifest")
+        {
+            string? elf = args.Length > 1 && !args[1].StartsWith("--") ? args[1] : Get("elf");
+            return FirmwareManifest.Generate(elf, Get("out"), output, error);
+        }
+
         if (verb is not ("memory" or "calls"))
         {
-            error.WriteLine($"unknown command '{verb}'. Try: nfprof memory|calls …");
+            error.WriteLine($"unknown command '{verb}'. Try: nfprof memory|calls|manifest …");
             return 2;
         }
 

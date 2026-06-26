@@ -16,12 +16,19 @@ public sealed class ClrInspector
     private readonly IClrMemory _m;
     private readonly ClrLayout _l;
     private readonly uint _typeSystem;
+    private readonly uint _wkStringData;
+    private readonly uint _wkStringLookup;
+    private readonly uint _wkStringCount;
 
-    public ClrInspector(IClrMemory memory, uint typeSystemAddress, ClrLayout? layout = null)
+    public ClrInspector(IClrMemory memory, uint typeSystemAddress, ClrLayout? layout = null,
+        uint wellKnownStringData = 0, uint wellKnownStringLookup = 0, uint wellKnownStringCount = 0)
     {
         _m = memory;
         _typeSystem = typeSystemAddress;
         _l = layout ?? ClrLayout.Default;
+        _wkStringData = wellKnownStringData;
+        _wkStringLookup = wellKnownStringLookup;
+        _wkStringCount = wellKnownStringCount;
     }
 
     private uint Rd(uint a) => _m.ReadWord(a);
@@ -231,6 +238,21 @@ public sealed class ClrInspector
         return header + Rd(header + _l.SOT + (uint)_l.TBL_Strings * 4);
     }
 
+    // Resolves a CLR_STRING name token to its text (CLR_RT_Assembly::GetString). A token in the top
+    // c_CLR_StringTable_Size slots is a "well-known" string shared across assemblies (e.g. "Sleep",
+    // "Main"): it indexes a global firmware table, not the assembly's own string heap — so InternalCall
+    // method names resolve. Below that range the token is a byte offset into the assembly's string heap.
+    private string ResolveString(uint asm, uint token)
+    {
+        if (_wkStringData != 0 && _wkStringCount != 0 && token >= 0xFFFFu - _wkStringCount)
+        {
+            uint dataOffset = Rh(_wkStringLookup + ((0xFFFFu - token) * 2)); // c_CLR_StringTable_Lookup[] is u16
+            return CStr(_wkStringData + dataOffset);
+        }
+
+        return CStr(StringHeapOf(asm) + token);
+    }
+
     /// <summary>
     /// The managed method a <c>CLR_RT_StackFrame</c> is running, as "Assembly!Method"
     /// (m_call.m_assm.m_szName + m_call.m_target's name). "" if <paramref name="stackFrame"/> is not one.
@@ -259,7 +281,7 @@ public sealed class ClrInspector
         }
 
         string asmName = CStr(namePtr);
-        string method = CStr(StringHeapOf(asm) + Rh(md + _l.MD_Name));
+        string method = ResolveString(asm, Rh(md + _l.MD_Name));
 
         // A real method has a non-empty, printable assembly and method name. Garbage (a register that
         // wasn't a frame pointer but happened to land in RAM) fails this — so the call profiler is clean.
@@ -268,8 +290,8 @@ public sealed class ClrInspector
             return string.Empty;
         }
 
-        // An InternalCall (e.g. Thread.Sleep or a blocking wait) carries no method name in the metadata —
-        // label it as an internal call instead of leaving a dangling "asm!".
+        // After well-known resolution an empty name means a method whose name truly isn't in metadata
+        // (or the string table wasn't supplied) — keep it readable rather than a dangling "asm!".
         return asmName + "!" + (method.Length == 0 ? "(internal call)" : method);
     }
 

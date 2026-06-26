@@ -105,8 +105,8 @@ public sealed class ClrSession
     /// </summary>
     public ClrCallProfile ProfileCalls(Func<bool> until, long maxInstructions = 200_000_000)
     {
-        uint executeIl = _host.ResolveSymbol("Execute_IL");
-        var prof = new CallProfiler(_host, Clr, executeIl);
+        uint ee = _host.ResolveSymbol("g_CLR_RT_ExecutionEngine");
+        var prof = new StackSampler(Clr, ee, sampleEvery: 500);
         RunObserved(prof, until, maxInstructions);
         return new ClrCallProfile(prof.Instructions, prof.CycleSpan, prof.Calls) { Stacks = prof.Stacks };
     }
@@ -316,21 +316,23 @@ public sealed class ClrSession
         }
     }
 
-    // Tallies Execute_IL entries by method and counts executed instructions / cycle span.
-    private sealed class CallProfiler : IClrObserver
+    // A sampling profiler: every N instructions it reads the current thread's call stack, tallies the
+    // leaf method (self count) and aggregates the full stack (root → leaf) for a flame graph. Sampling
+    // mid-execution (not at Execute_IL entry) is what reaches deep stacks.
+    private sealed class StackSampler : IClrObserver
     {
-        private readonly IClrHost _host;
         private readonly ClrInspector _clr;
-        private readonly uint _executeIl;
+        private readonly uint _executionEngine;
+        private readonly int _every;
         private readonly Dictionary<string, int> _calls = new();
         private readonly Dictionary<string, (List<string> Frames, int Count)> _stacks = new();
         private long _firstCycle = -1;
 
-        public CallProfiler(IClrHost host, ClrInspector clr, uint executeIl)
+        public StackSampler(ClrInspector clr, uint executionEngine, int sampleEvery)
         {
-            _host = host;
             _clr = clr;
-            _executeIl = executeIl;
+            _executionEngine = executionEngine;
+            _every = sampleEvery;
         }
 
         public long Instructions { get; private set; }
@@ -350,20 +352,18 @@ public sealed class ClrSession
 
             CycleSpan = cycles - _firstCycle;
 
-            if (pc != _executeIl)
+            if (Instructions % _every != 0)
             {
                 return;
             }
 
-            // The CLR_RT_StackFrame& is in arg register 0 or 1 — whichever resolves to a method.
-            uint frame = _clr.MethodAt(_host.ArgRegister(1)).Length != 0 ? _host.ArgRegister(1) : _host.ArgRegister(0);
-            IReadOnlyList<string> leafToRoot = _clr.StackFrom(frame);
+            IReadOnlyList<string> leafToRoot = _clr.CurrentStack(_executionEngine);
             if (leafToRoot.Count == 0)
             {
                 return;
             }
 
-            // Leaf is the method being entered — the dotTrace-style call count.
+            // Leaf is the method executing at this sample — the dotTrace-style self count.
             string leaf = leafToRoot[0];
             _calls.TryGetValue(leaf, out int n);
             _calls[leaf] = n + 1;

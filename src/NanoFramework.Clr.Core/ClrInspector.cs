@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Text;
 
@@ -271,40 +272,39 @@ public sealed class ClrInspector
     }
 
     /// <summary>
-    /// The managed call stack rooted at <paramref name="frame"/> (a CLR_RT_StackFrame), leaf first: this
-    /// frame's method, then its caller's, and so on up the thread's frame chain. Bounded and RAM-checked,
-    /// so it stops cleanly on a non-frame value.
+    /// The managed call stack of the thread currently scheduled in <c>g_CLR_RT_ExecutionEngine</c>
+    /// (<c>m_currentThread</c> @ +344), leaf → root. Sampling this uniformly mid-execution — not at
+    /// <c>Execute_IL</c> entry, where the frame list is still shallow — yields a real flame graph.
     /// </summary>
-    public IReadOnlyList<string> StackFrom(uint frame)
+    public IReadOnlyList<string> CurrentStack(uint executionEngineAddress)
     {
-        var methods = new List<string>();
-        if (frame < _m.RamStart || frame >= _m.RamEnd)
+        uint thread = Rd(executionEngineAddress + 344); // m_currentThread
+        if (thread < _m.RamStart || thread >= _m.RamEnd)
         {
-            return methods;
+            return Array.Empty<string>();
         }
 
-        // The frame read from a register at Execute_IL entry may not be linked into the thread's frame
-        // list yet, so walk the owning thread's m_stackFrames list (top frame → bottom) instead, which is
-        // always consistent. Offsets: CLR_RT_StackFrame.m_owningThread @ 12; CLR_RT_Thread.m_stackFrames
-        // @ 336 (a DblLinkedList whose m_last @ +8 is the top frame); CLR_RT_HeapBlock_Node.prevBlock @ 8.
-        uint thread = Rd(frame + 12);
-        uint node = thread >= _m.RamStart && thread < _m.RamEnd ? Rd(thread + 336 + 8) : frame;
+        return WalkFrames(Rd(thread + 336 + 8)); // CLR_RT_Thread.m_stackFrames.m_last (the top frame)
+    }
 
-        for (int depth = 0; depth < 64; depth++)
+    /// <summary>The managed call stack rooted at <paramref name="topFrame"/> (a CLR_RT_StackFrame), leaf → root.</summary>
+    public IReadOnlyList<string> StackFrom(uint topFrame) => WalkFrames(topFrame);
+
+    // Walks a frame chain from the top frame up via prevBlock (the caller link), resolving each method.
+    // Bounded and RAM-checked, so it stops cleanly at the list sentinel or a non-frame value.
+    private List<string> WalkFrames(uint topFrame)
+    {
+        var methods = new List<string>();
+        for (uint node = topFrame; node >= _m.RamStart && node < _m.RamEnd && methods.Count < 64;)
         {
-            if (node < _m.RamStart || node >= _m.RamEnd)
-            {
-                break;
-            }
-
             string method = MethodAt(node);
             if (method.Length == 0)
             {
                 break;
             }
 
-            methods.Add(method); // top (leaf) → bottom (root)
-            node = Rd(node + 8); // prevBlock — the caller frame
+            methods.Add(method);
+            node = Rd(node + 8); // CLR_RT_HeapBlock_Node.prevBlock — the caller frame
         }
 
         return methods;
